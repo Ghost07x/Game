@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Princess Runner — Canvas Edition</title>
+<style>
+  :root { --sky:#9fd3ff; --grass:#7fcf5a; --ink:#133c55; --ring:#49a3ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; background: linear-gradient(#eef7ff,#eaf4ff); color:#0b2c3d; }
+  .wrap { display:flex; flex-direction:column; align-items:center; gap:12px; padding:18px; }
+  h1 { margin:8px 0 0; font-size: clamp(20px, 3vw, 28px); }
+  .stage { position:relative; border:1px solid #d8e2ee; border-radius:16px; overflow:hidden; box-shadow: 0 10px 30px rgba(0,0,0,.1); background:#bfe6ff; }
+  canvas { display:block; width:960px; height:540px; max-width:95vw; height:auto; background:#bfe6ff; }
+
+  /* Overlays respect the [hidden] attribute (fix for “stuck” panels) */
+  .overlay { position:absolute; inset:0; }
+  .overlay[hidden] { display:none !important; }
+  .overlay:not([hidden]) { display:flex; align-items:center; justify-content:center; }
+
+  .panel { width:min(92vw, 880px); background:#fff; border:1px solid #e6eef7; border-radius:16px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.12); }
+  .grid { display:grid; gap:10px; }
+  .grid-6 { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .row { display:flex; gap:16px; flex-wrap:wrap; }
+  .col { flex:1 1 420px; min-width:280px; }
+  .cardbtn { display:flex; flex-direction:column; gap:6px; align-items:center; padding:8px; border:1px solid #e6eef7; border-radius:12px; background:#fff; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.06); }
+  .cardbtn.sel { border-color: var(--ring); box-shadow:0 0 0 3px rgba(73,163,255,.25); }
+  .tiny { font-size:12px; color:#516171; }
+  .stat { margin:6px 0; }
+  .bar { height:8px; background:#eaf3fb; border-radius:6px; overflow:hidden; }
+  .bar > div { height:100%; background:#49a3ff; }
+  .btn { appearance:none; border:none; border-radius:12px; padding:10px 16px; background:#1784f2; color:#fff; font-weight:600; cursor:pointer; box-shadow:0 6px 16px rgba(23,132,242,.25); }
+  .btn:hover { background:#106cd0; }
+  .btn.sec { background:#fff; color:#0b2c3d; border:1px solid #d8e2ee; box-shadow:none; }
+  .row-split { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
+  .swatch { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid #e6eef7; border-radius:10px; background:#fff; cursor:pointer; }
+  .swatch.sel { border-color:var(--ring); box-shadow:0 0 0 3px rgba(73,163,255,.25); }
+  .dot { width:14px; height:14px; border-radius:50%; display:inline-block; }
+  #tip { color:#516171; font-size:12px; }
+  .glass { background: rgba(255,255,255,.72); backdrop-filter: blur(6px); }
+  .darkglass { background: rgba(0,0,0,.5); color:#fff; backdrop-filter: blur(4px); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Princess Runner</h1>
+  <div class="stage">
+    <canvas id="game"></canvas>
+
+    <!-- Menu -->
+    <div id="menu" class="overlay glass">
+      <div class="panel">
+        <div class="row">
+          <div class="col">
+            <h3>Choose Your Princess</h3>
+            <p class="tiny">Pick a character and outfit, then press Play. Use ← → to move, Space or ↑ to jump. Double-jump unlocks at Level 3 or with high Stamina.</p>
+            <div id="charGrid" class="grid grid-6" style="margin-top:8px;"></div>
+
+            <h4 style="margin:12px 0 6px;">Outfits</h4>
+            <div id="outfits" class="grid grid-3"></div>
+          </div>
+
+          <div class="col" style="background:#f2f9ff;border:1px solid #dde9f7;border-radius:16px;padding:12px;">
+            <h3>Stats</h3>
+            <div id="stats"></div>
+
+            <h3 style="margin-top:12px;">Audio</h3>
+            <div class="row">
+              <label class="tiny"><input id="sfxToggle" type="checkbox" checked> SFX</label>
+              <label class="tiny"><input id="voiceToggle" type="checkbox" checked> Voices</label>
+              <button id="testSound" class="btn" style="padding:6px 10px;">Test Sound</button>
+            </div>
+            <div class="tiny" style="margin-top:6px;">Voices use your browser’s speech engine. If unavailable, the game still plays.</div>
+          </div>
+        </div>
+
+        <div class="row-split">
+          <div class="tiny">Selected: <b id="selName">—</b> · Outfit: <b id="selOutfit">—</b></div>
+          <div class="row">
+            <button id="playBtn" class="btn">Play</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over -->
+    <div id="over" class="overlay darkglass" hidden>
+      <div class="panel" style="background:rgba(20,32,44,.88); color:#fff; border-color:#324555;">
+        <div style="text-align:center;">
+          <div style="font-size:22px;font-weight:800;">Game Over</div>
+          <div style="margin-top:6px;">Final Score: <b id="finalScore">0</b></div>
+          <div>High Score: <b id="highScore">0</b></div>
+          <div>Reached Level: <b id="finalLevel">1</b></div>
+          <div class="row" style="justify-content:center;margin-top:12px;">
+            <button id="againBtn" class="btn">Play Again</button>
+            <button id="selectBtn" class="btn sec">Character Select</button>
+          </div>
+          <div class="tiny" style="margin-top:8px;">Controls: ← → to move, Space or ↑ to jump (double-jump at Level 3)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tip">Tip: Click the game area once if your keyboard doesn’t control the character immediately.</div>
+</div>
+
+<script>
+/*** Images (OpenMoji) ***/
+const IMG_SRC = {
+  castle: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/1F3F0.svg",
+  mountain: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/26F0.svg",
+  cloud: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/2601.svg",
+  tree: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/1F332.svg",
+  rock: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/1FAA8.svg",
+  star: "https://raw.githubusercontent.com/hfg-gmuend/openmoji/master/color/svg/2B50.svg",
+};
+
+function loadImage(src){ return new Promise((res,rej)=>{ const i=new Image(); i.crossOrigin="anonymous"; i.onload=()=>res(i); i.onerror=()=>res(null); i.src=src; }); }
+
+/*** Rect intersection ***/
+function rectsIntersect(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+
+/*** Princess roster (6) — cartoon styles + outfits ***/
+const PRINCESSES = [
+  { key:"rose", name:"Princess Rose", style:"bun",
+    palette:{hair:"#6d4c41",dress:"#ff80ab",trim:"#ffd1e5",skin:"#ffdeb9"},
+    stats:{speed:1.00, jump:1.00, magic:1.00, stamina:1.00},
+    outfits:[{name:"Rose Classic",dress:"#ff80ab",trim:"#ffd1e5"},{name:"Evening Bloom",dress:"#e91e63",trim:"#ffc1e3"},{name:"Silver Gala",dress:"#bdbdbd",trim:"#eeeeee"}],
+    lines:{start:["For the realm!","Petals to the wind!"],level:["My power grows!","Onward to glory!"],hit:["Oh!","I shall return stronger!"]}},
+  { key:"aurora", name:"Princess Aurora", style:"long",
+    palette:{hair:"#f5c16c",dress:"#82b1ff",trim:"#cfe3ff",skin:"#ffe0bd"},
+    stats:{speed:1.05, jump:0.95, magic:1.10, stamina:1.00},
+    outfits:[{name:"Sky Blue",dress:"#82b1ff",trim:"#cfe3ff"},{name:"Sunrise",dress:"#ffcc80",trim:"#fff3e0"},{name:"Moonlit",dress:"#90caf9",trim:"#e3f2fd"}],
+    lines:{start:["Daybreak awaits!","Let’s chase the dawn!"],level:["Brighter and braver!","The sky sings!"],hit:["Whoops!","I’ll find the light again!"]}},
+  { key:"jade", name:"Princess Jade", style:"ponytail",
+    palette:{hair:"#2f2f2f",dress:"#66bb6a",trim:"#c8e6c9",skin:"#ffd7b5"},
+    stats:{speed:0.98, jump:1.10, magic:1.00, stamina:1.10},
+    outfits:[{name:"Forest",dress:"#66bb6a",trim:"#c8e6c9"},{name:"Mint",dress:"#81c784",trim:"#e8f5e9"},{name:"Emerald",dress:"#2e7d32",trim:"#a5d6a7"}],
+    lines:{start:["The woods guide me.","Leaves at my heels!"],level:["Roots run deeper.","Grace grows!"],hit:["Ouch!","I’ll leap again!"]}},
+  { key:"ember", name:"Princess Ember", style:"short",
+    palette:{hair:"#a54b3c",dress:"#ef5350",trim:"#ffcdd2",skin:"#ffd2a6"},
+    stats:{speed:1.08, jump:1.02, magic:0.95, stamina:1.00},
+    outfits:[{name:"Crimson",dress:"#ef5350",trim:"#ffcdd2"},{name:"Copper",dress:"#ff7043",trim:"#ffe0b2"},{name:"Ruby",dress:"#d32f2f",trim:"#ffcccb"}],
+    lines:{start:["Flames of courage!","Spark and sprint!"],level:["Burning bright!","Heat rises!"],hit:["Singe!","I’ll rekindle!"]}},
+  { key:"marina", name:"Princess Marina", style:"curly",
+    palette:{hair:"#3e76a8",dress:"#4dd0e1",trim:"#b2ebf2",skin:"#ffd7c2"},
+    stats:{speed:1.00, jump:1.05, magic:1.15, stamina:1.00},
+    outfits:[{name:"Lagoon",dress:"#4dd0e1",trim:"#b2ebf2"},{name:"Tide",dress:"#26c6da",trim:"#e0f7fa"},{name:"Pearl",dress:"#b3e5fc",trim:"#e1f5fe"}],
+    lines:{start:["Waves at my back!","The sea sings!"],level:["Currents lift me!","Tides rising!"],hit:["Splash!","I’ll surge again!"]}},
+  { key:"violet", name:"Princess Violet", style:"braid",
+    palette:{hair:"#6a1b9a",dress:"#ab47bc",trim:"#e1bee7",skin:"#ffddc4"},
+    stats:{speed:0.97, jump:1.12, magic:1.05, stamina:1.15},
+    outfits:[{name:"Lavender",dress:"#ab47bc",trim:"#e1bee7"},{name:"Amethyst",dress:"#8e24aa",trim:"#e0bbff"},{name:"Orchid",dress:"#ba68c8",trim:"#f3e5f5"}],
+    lines:{start:["Whispers of wonder!","Magic on the wind!"],level:["Mystic might!","Enchantment grows!"],hit:["Eek!","I’ll return renewed!"]}},
+];
+
+/*** Draw a nicer cartoon princess (head, hair styles, crown, blush, outlines, tiny bounce) ***/
+function drawPrincess(ctx, x, y, scale, pal, style, t, bob=0, blink=false){
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.scale(scale, scale);
+  ctx.lineJoin = "round";
+  // shadow
+  ctx.fillStyle = "rgba(0,0,0,.10)";
+  ctx.beginPath(); ctx.ellipse(2, 84, 26, 6, 0, 0, Math.PI*2); ctx.fill();
+
+  // skirt (two-tone with trim)
+  const grad = ctx.createLinearGradient(0, 44, 0, 84);
+  grad.addColorStop(0, pal.dress);
+  grad.addColorStop(1, "#00000010");
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = "#00000022";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 44); ctx.quadraticCurveTo(-28, 60, -24, 84); ctx.lineTo(24, 84);
+  ctx.quadraticCurveTo(28, 60, 0, 44); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // trim hem
+  ctx.strokeStyle = pal.trim; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-22, 82); ctx.quadraticCurveTo(0, 86, 22, 82); ctx.stroke();
+
+  // bodice
+  ctx.fillStyle = pal.trim; ctx.strokeStyle="#00000022"; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(-9, 44); ctx.lineTo(9, 44); ctx.lineTo(6, 62); ctx.lineTo(-6, 62); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // arms
+  ctx.strokeStyle = pal.skin; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(-6, 52); ctx.lineTo(-16, 60); ctx.moveTo(6, 52); ctx.lineTo(16, 60); ctx.stroke();
+
+  // head (with soft radial gradient)
+  const face = ctx.createRadialGradient(0, 26, 2, 0, 26, 12);
+  face.addColorStop(0, pal.skin); face.addColorStop(1, "#0000000b");
+  ctx.fillStyle = face; ctx.beginPath(); ctx.arc(0, 26, 11, 0, Math.PI*2); ctx.fill();
+
+  // hair styles
+  ctx.fillStyle = pal.hair;
+  switch(style){
+    case "bun":
+      ctx.beginPath(); ctx.arc(0, 18, 6, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 26, 13, Math.PI, 0); ctx.fill(); ctx.fillRect(-11, 26, 22, 9);
+      break;
+    case "long":
+      ctx.beginPath(); ctx.arc(0, 26, 13, Math.PI, 0); ctx.fill(); ctx.fillRect(-11, 26, 22, 12);
+      ctx.beginPath(); ctx.moveTo(-11, 38); ctx.quadraticCurveTo(-16, 50, -8, 60); ctx.quadraticCurveTo(-4, 48, -8, 40); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(11, 38); ctx.quadraticCurveTo(16, 50, 8, 60); ctx.quadraticCurveTo(4, 48, 8, 40); ctx.fill();
+      break;
+    case "ponytail":
+      ctx.beginPath(); ctx.arc(0, 26, 12, Math.PI, 0); ctx.fill(); ctx.fillRect(-10,26,20,8);
+      ctx.beginPath(); ctx.moveTo(10,26); ctx.quadraticCurveTo(18,30,16,40); ctx.quadraticCurveTo(10,46,8,40); ctx.fill();
+      break;
+    case "short":
+      ctx.beginPath(); ctx.arc(0, 26, 12, Math.PI, 0); ctx.fill(); ctx.fillRect(-10,26,20,8);
+      ctx.beginPath(); ctx.moveTo(-12,28); ctx.quadraticCurveTo(-8,22,-4,28); ctx.lineTo(-4,34); ctx.quadraticCurveTo(-10,34,-12,28); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(12,28); ctx.quadraticCurveTo(8,22,4,28); ctx.lineTo(4,34); ctx.quadraticCurveTo(10,34,12,28); ctx.fill();
+      break;
+    case "curly":
+      for(let i=-10;i<=10;i+=5){ ctx.beginPath(); ctx.arc(i, 30 + (i%10?0:2), 4, 0, Math.PI*2); ctx.fill(); }
+      ctx.beginPath(); ctx.arc(0, 26, 12, Math.PI, 0); ctx.fill();
+      break;
+    case "braid":
+      ctx.beginPath(); ctx.arc(0,26,12,Math.PI,0); ctx.fill(); ctx.fillRect(-10,26,20,8);
+      for(let i=0;i<4;i++){ ctx.beginPath(); ctx.ellipse(-8+4*(i%2), 34+i*4, 3, 5, 0, 0, Math.PI*2); ctx.fill(); }
+      break;
+  }
+
+  // crown
+  ctx.fillStyle = "#ffd700";
+  ctx.beginPath(); ctx.moveTo(-8, 14); ctx.lineTo(-4, 8); ctx.lineTo(0, 14); ctx.lineTo(4, 8); ctx.lineTo(8, 14); ctx.closePath(); ctx.fill();
+  // sparkle
+  ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.beginPath(); ctx.arc(0, 11, 1.2 + 0.4*Math.sin(t*6), 0, Math.PI*2); ctx.fill();
+
+  // face details: eyes, blush, smile
+  ctx.fillStyle = "#ee8fb2"; ctx.globalAlpha = .35;
+  ctx.beginPath(); ctx.arc(-4.5, 31, 2.2, 0, Math.PI*2); ctx.arc(4.5, 31, 2.2, 0, Math.PI*2); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = "#222";
+  if (blink){ // blink line
+    ctx.fillRect(-6, 28, 4, 1); ctx.fillRect(2, 28, 4, 1);
+  } else {
+    ctx.beginPath(); ctx.arc(-4, 28, 1.3, 0, Math.PI*2);
+    ctx.arc(4, 28, 1.3, 0, Math.PI*2); ctx.fill();
+  }
+  // smile
+  ctx.strokeStyle = "#333"; ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.arc(0, 32, 3.6, 0.15*Math.PI, 0.85*Math.PI); ctx.stroke();
+
+  ctx.restore();
+}
+
+/*** WebAudio SFX (no files) ***/
+let audio=null;
+function makeAudio(){ const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return null;
+  const ctx=new AC(); const master=ctx.createGain(); master.gain.value=.06; master.connect(ctx.destination);
+  const tone=(f=440,d=.12,type="sine",vol=1)=>{ const o=ctx.createOscillator(); const g=ctx.createGain();
+    o.type=type; o.frequency.value=f; g.gain.value=0; o.connect(g).connect(master);
+    const t=ctx.currentTime; g.gain.linearRampToValueAtTime(0,t); g.gain.linearRampToValueAtTime(.001*vol,t+.01);
+    g.gain.exponentialRampToValueAtTime(.0001,t+d); o.start(t); o.stop(t+d+.02); };
+  return {ctx, sfx:{
+    ui:()=>tone(659,.05,"triangle",.6),
+    jump:()=>{tone(660,.08,"sine",1); tone(990,.06,"sine",.8);},
+    double:()=>{tone(740,.08,"square",1); tone(1110,.06,"square",.8);},
+    coin:()=>{tone(1046,.06,"triangle",1); tone(1318,.06,"triangle",.8);},
+    level:()=>{tone(523,.08,"sine",1); setTimeout(()=>tone(784,.1,"sine",1),90); setTimeout(()=>tone(1046,.12,"sine",1),190);},
+    hit:()=>tone(220,.14,"sawtooth",1),
+  }};
+}
+function ensureAudio(){ if(!audio){ const a=makeAudio(); if(a) audio=a; } return audio; }
+
+/*** Speech helper ***/
+function say(text,opts={}){ if(!("speechSynthesis" in window)) return;
+  const u=new SpeechSynthesisUtterance(text); u.rate=opts.rate??1.02; u.pitch=opts.pitch??1.2; u.volume=opts.volume??.75;
+  const pick=()=>{ const vs=speechSynthesis.getVoices(); return vs.find(v=>/female|samantha|victoria|eva|zira|google uk english female/i.test(v.name))||vs[0]; };
+  u.voice=pick(); if(!u.voice) speechSynthesis.onvoiceschanged=()=>{ u.voice=pick(); speechSynthesis.speak(u); }; else speechSynthesis.speak(u);
+}
+
+/*** Game object ***/
+const game={
+  el:{
+    canvas:document.getElementById('game'), menu:document.getElementById('menu'), over:document.getElementById('over'),
+    charGrid:document.getElementById('charGrid'), outfits:document.getElementById('outfits'), stats:document.getElementById('stats'),
+    selName:document.getElementById('selName'), selOutfit:document.getElementById('selOutfit'),
+    sfxToggle:document.getElementById('sfxToggle'), voiceToggle:document.getElementById('voiceToggle'), testSound:document.getElementById('testSound'),
+    playBtn:document.getElementById('playBtn'), againBtn:document.getElementById('againBtn'), selectBtn:document.getElementById('selectBtn'),
+    finalScore:document.getElementById('finalScore'), highScore:document.getElementById('highScore'), finalLevel:document.getElementById('finalLevel')
+  },
+  ctx:null, W:960, H:540, groundY:450, assets:{},
+  keys:{}, state:"menu",
+  selected:PRINCESSES[0], outfitIdx:0, sfxOn:true, voiceOn:true,
+  lastTime:performance.now(), speed:220, baseSpeed:220, gravity:1400, jumpVy:-600, baseJumpVy:-600,
+  spawnTimer:0, spawnEvery:1100, starTimer:0, starEvery:1600,
+  bob:0, bobDir:1, blinkT:0, nextBlink:600 + Math.random()*1400,
+  mountains:[], clouds:[], scenery:[], obstacles:[], stars:[],
+  player:{x:180,y:370,w:44,h:80,vy:0,onGround:true,jumpsLeft:1,_jumpHeld:false},
+  score:0, high:0, level:1, xp:0, xpNext:20,
+};
+
+/*** Init ***/
+(function init(){
+  const c=game.el.canvas; game.ctx=c.getContext('2d'); c.width=game.W; c.height=game.H; game.groundY=game.H-90;
+  window.addEventListener('keydown',e=>{game.keys[e.key]=true;});
+  window.addEventListener('keyup',e=>{game.keys[e.key]=false;});
+  game.el.sfxToggle.addEventListener('change',e=>game.sfxOn=e.target.checked);
+  game.el.voiceToggle.addEventListener('change',e=>game.voiceOn=e.target.checked);
+  game.el.testSound.addEventListener('click',()=>{ ensureAudio(); if(game.sfxOn&&audio) audio.sfx.ui(); });
+  game.el.playBtn.addEventListener('click',()=>{ ensureAudio(); if(game.voiceOn) say(rand(game.selected.lines.start)||"Let’s go!"); startGame(); });
+  game.el.againBtn.addEventListener('click',()=>{ game.high=Math.max(game.high, game.score); startGame(); if(game.voiceOn) say("Again!"); });
+  game.el.selectBtn.addEventListener('click',()=>showMenu());
+
+  // Build UI
+  buildCharacterGrid(); buildOutfits(); updateStatsPanel(); showMenu();
+
+  // Load images (best-effort)
+  Promise.all(Object.entries(IMG_SRC).map(([k,v])=>loadImage(v).then(img=>[k,img])))
+    .then(entries=>{ game.assets=Object.fromEntries(entries); });
+
+  // Parallax seeds
+  for(let i=0;i<6;i++) game.clouds.push({x:Math.random()*game.W, y:50+Math.random()*120, s:0.2+Math.random()*0.3});
+  for(let i=0;i<3;i++) game.mountains.push({x:i*400+200, y:game.groundY-180, s:0.6});
+  for(let i=0;i<2;i++) game.scenery.push({x:i*500+350, y:game.groundY-160, kind:"castle", s:0.4});
+
+  // Start loop
+  game.lastTime=performance.now(); requestAnimationFrame(loop);
+})();
+
+function rand(arr){ return arr && arr.length ? arr[Math.floor(Math.random()*arr.length)] : ""; }
+
+function showMenu(){ game.state="menu"; game.el.menu.hidden=false; game.el.over.hidden=true;
+  game.el.selName.textContent=game.selected.name; game.el.selOutfit.textContent=game.selected.outfits[game.outfitIdx]?.name||"—"; }
+function startGame(){
+  game.state="playing"; game.el.menu.hidden=true; game.el.over.hidden=true;
+  game.baseSpeed=220*game.selected.stats.speed; game.speed=game.baseSpeed;
+  game.baseJumpVy=-600*game.selected.stats.jump; game.jumpVy=game.baseJumpVy;
+  game.starEvery=1600/game.selected.stats.magic;
+  game.obstacles.length=0; game.stars.length=0; game.spawnTimer=0; game.starTimer=0;
+  game.score=0; game.level=1; game.xp=0; game.xpNext=20; game.blinkT=0; game.nextBlink=600+Math.random()*1400;
+  const stam=game.selected.stats.stamina>1.05?1:0;
+  game.player={x:180,y:game.groundY-80,w:44,h:80,vy:0,onGround:true,jumpsLeft:1+stam,_jumpHeld:false};
+}
+
+/*** UI builders ***/
+function buildCharacterGrid(){
+  const g=game.el.charGrid; g.innerHTML='';
+  PRINCESSES.forEach(p=>{
+    const btn=document.createElement('button'); btn.className='cardbtn'+(p.key===game.selected.key?' sel':''); btn.title=p.name;
+    const thumb=document.createElement('canvas'); thumb.width=100; thumb.height=100; thumb.style.borderRadius='10px';
+    const gc=thumb.getContext('2d'); gc.fillStyle='#f5fbff'; gc.fillRect(0,0,100,100);
+    const pal={...p.palette, dress:p.outfits[0].dress, trim:p.outfits[0].trim};
+    drawPrincess(gc, 50, 20, 1.05, pal, p.style, 0, 0, false);
+    const label=document.createElement('div'); label.textContent=p.name; label.className='tiny'; label.style.fontWeight='600';
+    btn.appendChild(thumb); btn.appendChild(label);
+    btn.addEventListener('click',()=>{ game.selected=p; game.outfitIdx=0;
+      [...g.children].forEach(ch=>ch.classList.remove('sel')); btn.classList.add('sel');
+      buildOutfits(); updateStatsPanel(); game.el.selName.textContent=p.name; game.el.selOutfit.textContent=p.outfits[0].name;
+      if(game.sfxOn){ ensureAudio(); if(audio) audio.sfx.ui(); }
+    });
+    g.appendChild(btn);
+  });
+}
+function buildOutfits(){
+  const wrap=game.el.outfits; wrap.innerHTML='';
+  game.selected.outfits.forEach((o,i)=>{
+    const b=document.createElement('button'); b.className='swatch'+(i===game.outfitIdx?' sel':'');
+    const d1=document.createElement('span'); d1.className='dot'; d1.style.background=o.dress;
+    const d2=document.createElement('span'); d2.className='dot'; d2.style.background=o.trim;
+    const t=document.createElement('span'); t.className='tiny'; t.textContent=o.name;
+    b.appendChild(d1); b.appendChild(d2); b.appendChild(t);
+    b.addEventListener('click',()=>{ game.outfitIdx=i; [...wrap.children].forEach(ch=>ch.classList.remove('sel')); b.classList.add('sel'); game.el.selOutfit.textContent=o.name; if(game.sfxOn){ ensureAudio(); audio&&audio.sfx.ui(); }});
+    wrap.appendChild(b);
+  });
+}
+function updateStatsPanel(){
+  const s=game.el.stats; s.innerHTML='';
+  [["Speed",game.selected.stats.speed],["Jump",game.selected.stats.jump],["Magic",game.selected.stats.magic],["Stamina",game.selected.stats.stamina]].forEach(([label,val])=>{
+    const row=document.createElement('div'); row.className='stat';
+    const head=document.createElement('div'); head.className='row'; head.style.justifyContent='space-between';
+    const l=document.createElement('span'); l.textContent=label; const r=document.createElement('span'); r.className='tiny'; r.textContent=Math.round(val*100)+"%";
+    head.appendChild(l); head.appendChild(r);
+    const bar=document.createElement('div'); bar.className='bar'; const fill=document.createElement('div'); fill.style.width=Math.min(100,val*100)+'%';
+    bar.appendChild(fill); row.appendChild(head); row.appendChild(bar); s.appendChild(row);
+  });
+}
+
+/*** Spawns ***/
+function spawnObstacle(){ const size=28+Math.random()*18;
+  game.obstacles.push({x:game.W+40,y:game.groundY-size,w:size,h:size,kind:Math.random()<.5?"tree":"rock"}); }
+function spawnStar(){ const y=game.groundY-(120+Math.random()*140);
+  game.stars.push({x:game.W+40,y,w:28,h:28,vy:30+Math.random()*30}); }
+
+/*** Background ***/
+function drawSky(){ const g=game.ctx,W=game.W,H=game.H; const grad=g.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,"#9fd3ff"); grad.addColorStop(1,"#e0f7ff"); g.fillStyle=grad; g.fillRect(0,0,W,H); }
+function drawGround(){ const g=game.ctx,W=game.W,H=game.H,Y=game.groundY;
+  g.fillStyle= "#7fcf5a"; g.fillRect(0,Y,W,H-Y);
+  // stripes for grass texture
+  g.fillStyle="#91da6b"; for(let i=0;i<W;i+=18){ g.fillRect(i,Y+2,8,4); } }
+function drawScenery(dt){
+  const g=game.ctx,A=game.assets,W=game.W;
+  // clouds
+  for(const c of game.clouds){ c.x-=game.speed*.15*dt; if(c.x<-80) c.x=W+40;
+    if(A.cloud) g.drawImage(A.cloud,c.x,c.y,64,64); else { g.fillStyle="#fff"; g.beginPath(); g.arc(c.x+20,c.y+20,18,0,Math.PI*2); g.arc(c.x+36,c.y+18,22,0,Math.PI*2); g.arc(c.x+52,c.y+22,18,0,Math.PI*2); g.fill(); } }
+  // mountains
+  for(const m of game.mountains){ m.x-=game.speed*.25*dt; if(m.x<-260) m.x+=800;
+    if(A.mountain) g.drawImage(A.mountain,m.x,m.y-120,240,160);
+    else { g.fillStyle="#9ab0c4"; g.beginPath(); g.moveTo(m.x,m.y+120); g.lineTo(m.x+120,m.y); g.lineTo(m.x+240,m.y+120); g.closePath(); g.fill(); } }
+  // castles
+  for(const s of game.scenery){ s.x-=game.speed*.2*dt; if(s.x<-200) s.x+=1000;
+    if(s.kind==="castle"){ if(A.castle) g.drawImage(A.castle,s.x,s.y-120,160,120);
+      else { g.fillStyle="#bfbfbf"; g.fillRect(s.x+20,s.y-60,120,60); g.fillRect(s.x+40,s.y-90,20,30); g.fillRect(s.x+100,s.y-90,20,30);} } }
+}
+
+/*** Loop ***/
+function loop(t){
+  const g=game.ctx; const elapsed=t-game.lastTime; game.lastTime=t; const dt=Math.min(.032, elapsed/1000);
+  drawSky();
+
+  // princess blink timer
+  game.blinkT += elapsed; if(game.blinkT > game.nextBlink){ game._blink = true; if(game.blinkT > game.nextBlink + 130){ game._blink=false; game.blinkT=0; game.nextBlink=800+Math.random()*1600; } }
+
+  if(game.state==="playing"){
+    game.speed = Math.min(520, game.speed + 3*dt + (game.level-1)*4*dt);
+    game.jumpVy = game.baseJumpVy * (1 + 0.02*(game.level-1));
+    game.bob += game.bobDir * 40 * dt; if(game.bob>4) game.bobDir=-1; if(game.bob<-4) game.bobDir=1;
+
+    const k=game.keys, p=game.player;
+    if(k["ArrowLeft"]) p.x=Math.max(60, p.x-200*dt);
+    if(k["ArrowRight"]) p.x=Math.min(320, p.x+200*dt);
+    if((k[" "]||k["Spacebar"]||k["ArrowUp"]) && p.jumpsLeft>0){
+      if(!p._jumpHeld){ p.vy=game.jumpVy; p.onGround=false; p.jumpsLeft-=1;
+        if(game.sfxOn && ensureAudio()) (p.jumpsLeft===0 ? audio.sfx.double() : audio.sfx.jump());
+        p._jumpHeld=true;
+      }
+    } else p._jumpHeld=false;
+
+    p.vy += game.gravity*dt; p.y += p.vy*dt;
+    if(p.y + p.h >= game.groundY){
+      p.y = game.groundY - p.h; p.vy=0;
+      if(!p.onGround){ p.onGround=true; p.jumpsLeft = 1 + (game.selected.stats.stamina>1.05?1:0) + (game.level>=3?1:0); }
+    }
+
+    game.spawnTimer += elapsed; if(game.spawnTimer>game.spawnEvery){ game.spawnTimer=0; spawnObstacle(); game.spawnEvery=900+Math.random()*700; }
+    game.starTimer += elapsed; if(game.starTimer>game.starEvery){ game.starTimer=0; spawnStar(); }
+
+    for(const o of game.obstacles) o.x -= game.speed*dt;
+    for(const s of game.stars){ s.x -= game.speed*dt; s.y += Math.sin(t/350 + s.x)*0.1*s.vy*dt; }
+
+    const nextObs=[], nextStars=[];
+    for(const o of game.obstacles){ if(o.x+o.w>0) nextObs.push(o);
+      if(!o.scored && o.x+o.w < game.player.x){ o.scored=true; game.score++; game.xp += Math.round(2*game.selected.stats.magic); } }
+    for(const s of game.stars){ if(!s._taken && s.x+s.w>0) nextStars.push(s); }
+    game.obstacles=nextObs; game.stars=nextStars;
+
+    const prect={x:p.x+6,y:p.y+6,w:p.w-12,h:p.h-12};
+    for(const o of game.obstacles){
+      if(rectsIntersect(prect,o)){
+        if(game.sfxOn && ensureAudio()) audio.sfx.hit();
+        game.high=Math.max(game.high, game.score);
+        game.state="over"; game.el.finalScore.textContent=game.score; game.el.highScore.textContent=game.high; game.el.finalLevel.textContent=game.level;
+        game.el.over.hidden=false; if(game.voiceOn) say(rand(game.selected.lines.hit)||"Ouch!");
+      }
+    }
+    for(const s of game.stars){
+      if(!s._taken && rectsIntersect(prect,s)){ s._taken=true; game.score+=2; game.xp += Math.floor(8*game.selected.stats.magic); if(game.sfxOn && ensureAudio()) audio.sfx.coin(); }
+    }
+
+    if(game.xp >= game.xpNext){
+      const extra=game.xp-game.xpNext; game.level++; game.xp=extra; game.xpNext=Math.floor(game.xpNext*1.25 + 10);
+      if(game.sfxOn && ensureAudio()) audio.sfx.level(); if(game.voiceOn) say(rand(game.selected.lines.level)||"Level up!", {pitch:1.3});
+    }
+
+    drawScenery(dt); drawGround();
+
+    // obstacles
+    for(const o of game.obstacles){ const A=game.assets;
+      if(o.kind==="tree" && A.tree) g.drawImage(A.tree, o.x-8, o.y-24, o.w+20, o.h+28);
+      else if(o.kind==="rock" && A.rock) g.drawImage(A.rock, o.x, o.y, o.w, o.h);
+      else { g.fillStyle = o.kind==="tree" ? "#2e7d32" : "#6d4c41"; g.fillRect(o.x,o.y,o.w,o.h); } }
+
+    // stars
+    for(const s of game.stars) if(!s._taken){ const A=game.assets; if(A.star) g.drawImage(A.star, s.x, s.y, s.w, s.h);
+      else { g.fillStyle="#ffd700"; g.beginPath(); g.arc(s.x+14,s.y+14,12,0,Math.PI*2); g.fill(); } }
+
+    // princess
+    const pal = {...game.selected.palette, ...game.selected.outfits[game.outfitIdx]};
+    drawPrincess(g, game.player.x, game.player.y, 1.25, pal, game.selected.style, t/1000, game.bob, !!game._blink);
+
+    // HUD
+    g.fillStyle="#133c55"; g.font="20px ui-sans-serif, system-ui, -apple-system";
+    g.fillText("Score: "+game.score, 16, 28); g.fillText(game.selected.name, 16, 52); g.fillText("Move: ← →  Jump: Space/↑", 16, 76);
+    const barW=240, barH=12, bx=game.W - barW - 16, by=20; g.fillStyle="#0b2c3d"; g.fillRect(bx-2,by-2,barW+4,barH+4);
+    g.fillStyle="#e3f2fd"; g.fillRect(bx,by,barW,barH); const pct=Math.max(0,Math.min(1,game.xp/game.xpNext));
+    g.fillStyle="#29b6f6"; g.fillRect(bx,by,barW*pct,barH); g.fillStyle="#0b2c3d"; g.fillText("Lvl "+game.level, bx, by+28);
+
+  } else {
+    drawScenery(.016); drawGround();
+    const pal = {...game.selected.palette, ...game.selected.outfits[game.outfitIdx]}; 
+    drawPrincess(g, 160, game.groundY - 80, 1.25, pal, game.selected.style, t/1000, Math.sin(t/250)*3, !!game._blink);
+    g.fillStyle="#133c55"; g.font="20px ui-sans-serif, system-ui, -apple-system"; g.fillText("High: "+game.high, 16, 28);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+/*** Minimal self-tests (in console) ***/
+(function runSelfTests(){
+  const tests=[];
+  tests.push(()=>!rectsIntersect({x:0,y:0,w:10,h:10},{x:20,y:0,w:10,h:10}));
+  tests.push(()=> rectsIntersect({x:0,y:0,w:10,h:10},{x:9,y:0,w:10,h:10}));
+  tests.push(()=> rectsIntersect({x:5,y:5,w:10,h:10},{x:10,y:10,w:1,h:1}));
+  tests.push(()=> document.getElementById('menu') && document.getElementById('over').hidden === true);
+  console.log("Self-tests:", tests.every(fn=>{try{return fn();}catch{return false;}}) ? "passed" : "FAILED");
+})();
+</script>
+</body>
+</html>
